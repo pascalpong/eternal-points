@@ -23,7 +23,8 @@ export default function ShopPage() {
       .eq('deceased_id', pascalId)
 
     if (donations) {
-      setTotalDonations(donations.reduce((sum, d) => sum + Number(d.amount), 0))
+      const typedDonations = donations as { amount: number }[]
+      setTotalDonations(typedDonations.reduce((sum, d) => sum + Number(d.amount), 0))
     }
 
     // Load spends
@@ -33,7 +34,8 @@ export default function ShopPage() {
       .eq('deceased_id', pascalId)
 
     if (spends) {
-      setTotalSpent(spends.reduce((sum, s) => sum + Number(s.amount), 0))
+      const typedSpends = spends as { amount: number }[]
+      setTotalSpent(typedSpends.reduce((sum, s) => sum + Number(s.amount), 0))
     }
   }
 
@@ -46,8 +48,9 @@ export default function ShopPage() {
         .single()
 
       if (data) {
-        setPascal(data)
-        await loadStats(data.id)
+        const typedData = data as Deceased
+        setPascal(typedData)
+        await loadStats(typedData.id)
       }
       setLoading(false)
     }

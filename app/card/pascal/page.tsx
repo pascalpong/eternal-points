@@ -18,40 +18,44 @@ export default function CardPage() {
 
   useEffect(() => {
     async function loadData() {
-      const { data } = await supabase
+      const { data: pascalData } = await supabase
         .from('deceased')
         .select('*')
         .eq('name', 'Pascal')
         .single()
 
-      if (data) {
-        setPascal(data)
+      if (pascalData) {
+        const typedPascal = pascalData as Deceased
+        setPascal(typedPascal)
+        const pascalId = typedPascal.id
 
         // Load donations
         const { data: donations } = await supabase
           .from('donations')
           .select('amount')
-          .eq('deceased_id', data.id)
+          .eq('deceased_id', pascalId)
 
         if (donations) {
-          setTotalDonations(donations.reduce((sum, d) => sum + Number(d.amount), 0))
+          const typedDonations = donations as { amount: number }[]
+          setTotalDonations(typedDonations.reduce((sum, d) => sum + Number(d.amount), 0))
         }
 
         // Load spends
         const { data: spends } = await supabase
           .from('spends')
           .select('amount')
-          .eq('deceased_id', data.id)
+          .eq('deceased_id', pascalId)
 
         if (spends) {
-          setTotalSpent(spends.reduce((sum, s) => sum + Number(s.amount), 0))
+          const typedSpends = spends as { amount: number }[]
+          setTotalSpent(typedSpends.reduce((sum, s) => sum + Number(s.amount), 0))
         }
 
         // Load recent donations with relative info
         const { data: recent } = await supabase
           .from('donations')
           .select('*, relatives(*)')
-          .eq('deceased_id', data.id)
+          .eq('deceased_id', pascalId)
           .order('created_at', { ascending: false })
           .limit(5)
 

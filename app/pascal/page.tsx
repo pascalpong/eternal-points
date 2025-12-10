@@ -21,7 +21,9 @@ export default function DonatePage() {
         .eq('name', 'Pascal')
         .single()
 
-      setPascal(data)
+      if (data) {
+        setPascal(data as Deceased)
+      }
       setLoading(false)
     }
 
@@ -53,7 +55,7 @@ export default function DonatePage() {
         .single()
 
       if (existingRelative) {
-        relativeId = existingRelative.id
+        relativeId = (existingRelative as { id: string }).id
       } else {
         const { data: newRelative, error: relativeError } = await supabase
           .from('relatives')
@@ -64,7 +66,7 @@ export default function DonatePage() {
         if (relativeError || !newRelative) {
           throw new Error('Failed to create relative')
         }
-        relativeId = newRelative.id
+        relativeId = (newRelative as { id: string }).id
       }
 
       // Create donation

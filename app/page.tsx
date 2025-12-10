@@ -43,7 +43,8 @@ export default function Dashboard() {
       .order('created_at', { ascending: true })
 
     if (deceased) {
-      const statsPromises = deceased.map(async (d) => {
+      const typedDeceased = deceased as Deceased[]
+      const statsPromises = typedDeceased.map(async (d) => {
         const { data: donations } = await supabase
           .from('donations')
           .select('amount')
@@ -54,8 +55,11 @@ export default function Dashboard() {
           .select('amount')
           .eq('deceased_id', d.id)
 
-        const totalDonations = donations?.reduce((sum, don) => sum + Number(don.amount), 0) || 0
-        const totalSpent = spends?.reduce((sum, sp) => sum + Number(sp.amount), 0) || 0
+        const typedDonations = (donations || []) as { amount: number }[]
+        const typedSpends = (spends || []) as { amount: number }[]
+
+        const totalDonations = typedDonations.reduce((sum, don) => sum + Number(don.amount), 0)
+        const totalSpent = typedSpends.reduce((sum, sp) => sum + Number(sp.amount), 0)
 
         return { deceased: d, totalDonations, totalSpent }
       })
@@ -84,13 +88,14 @@ export default function Dashboard() {
         return
       }
 
-      setPascal(pascalData)
+      const typedPascal = pascalData as Deceased
+      setPascal(typedPascal)
 
       // Load Pascal's donations with relative info
       const { data: donations } = await supabase
         .from('donations')
         .select('*, relatives(*)')
-        .eq('deceased_id', pascalData.id)
+        .eq('deceased_id', typedPascal.id)
         .order('created_at', { ascending: false })
         .limit(20)
 
@@ -102,10 +107,11 @@ export default function Dashboard() {
       const { data: allDonations } = await supabase
         .from('donations')
         .select('amount')
-        .eq('deceased_id', pascalData.id)
+        .eq('deceased_id', typedPascal.id)
 
       if (allDonations) {
-        const total = allDonations.reduce((sum, d) => sum + Number(d.amount), 0)
+        const typedAllDonations = allDonations as { amount: number }[]
+        const total = typedAllDonations.reduce((sum, d) => sum + Number(d.amount), 0)
         setPascalTotalDonations(total)
       }
 
@@ -113,10 +119,11 @@ export default function Dashboard() {
       const { data: spends } = await supabase
         .from('spends')
         .select('amount')
-        .eq('deceased_id', pascalData.id)
+        .eq('deceased_id', typedPascal.id)
 
       if (spends) {
-        const total = spends.reduce((sum, s) => sum + Number(s.amount), 0)
+        const typedSpends = spends as { amount: number }[]
+        const total = typedSpends.reduce((sum, s) => sum + Number(s.amount), 0)
         setPascalTotalSpent(total)
       }
 
@@ -145,12 +152,13 @@ export default function Dashboard() {
           const { data: newDonation } = await supabase
             .from('donations')
             .select('*, relatives(*)')
-            .eq('id', payload.new.id)
+            .eq('id', (payload.new as { id: string }).id)
             .single()
 
           if (newDonation) {
-            setPascalDonations((prev) => [newDonation as DonationWithRelative, ...prev].slice(0, 20))
-            setPascalTotalDonations((prev) => prev + Number(newDonation.amount))
+            const typedDonation = newDonation as DonationWithRelative
+            setPascalDonations((prev) => [typedDonation, ...prev].slice(0, 20))
+            setPascalTotalDonations((prev) => prev + Number(typedDonation.amount))
             // Reload all deceased stats for chart update
             loadAllDeceased()
           }
@@ -178,7 +186,7 @@ export default function Dashboard() {
           filter: `deceased_id=eq.${pascal.id}`,
         },
         (payload) => {
-          setPascalTotalSpent((prev) => prev + Number(payload.new.amount))
+          setPascalTotalSpent((prev) => prev + Number((payload.new as { amount: number }).amount))
           loadAllDeceased()
         }
       )
