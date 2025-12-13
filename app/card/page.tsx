@@ -3,64 +3,62 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getTier, calculateCredits, calculateAvailableCredits } from '@/lib/tiers'
-import type { Deceased, Donation, Relative } from '@/lib/database.types'
-
-interface DonationWithRelative extends Donation {
-  relatives: Relative | null
-}
+import type { Family, Deceased } from '@/lib/database.types'
 
 export default function CardPage() {
-  const [pascal, setPascal] = useState<Deceased | null>(null)
+  const [family, setFamily] = useState<Family | null>(null)
+  const [familyMembers, setFamilyMembers] = useState<Deceased[]>([])
   const [totalDonations, setTotalDonations] = useState(0)
   const [totalSpent, setTotalSpent] = useState(0)
-  const [recentDonations, setRecentDonations] = useState<DonationWithRelative[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function loadData() {
-      const { data: pascalData } = await supabase
-        .from('deceased')
+      // Find Pascal's Family
+      const { data: familyData } = await supabase
+        .from('families')
         .select('*')
-        .eq('name', 'Pascal')
+        .eq('name', "Pascal's Family")
         .single()
 
-      if (pascalData) {
-        const typedPascal = pascalData as Deceased
-        setPascal(typedPascal)
-        const pascalId = typedPascal.id
+      if (familyData) {
+        const typedFamily = familyData as Family
+        setFamily(typedFamily)
 
-        // Load donations
+        // Get family members
+        const { data: membersData } = await supabase
+          .from('family_members')
+          .select('deceased_id, deceased(*)')
+          .eq('family_id', typedFamily.id)
+
+        if (membersData) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const members = membersData.map((m: any) => m.deceased as Deceased).filter(Boolean)
+          setFamilyMembers(members)
+        }
+
+        // Load family donations
         const { data: donations } = await supabase
           .from('donations')
           .select('amount')
-          .eq('deceased_id', pascalId)
+          .eq('family_id', typedFamily.id)
 
         if (donations) {
-          const typedDonations = donations as { amount: number }[]
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const typedDonations = donations as any[]
           setTotalDonations(typedDonations.reduce((sum, d) => sum + Number(d.amount), 0))
         }
 
-        // Load spends
+        // Load family spends
         const { data: spends } = await supabase
           .from('spends')
           .select('amount')
-          .eq('deceased_id', pascalId)
+          .eq('family_id', typedFamily.id)
 
         if (spends) {
-          const typedSpends = spends as { amount: number }[]
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const typedSpends = spends as any[]
           setTotalSpent(typedSpends.reduce((sum, s) => sum + Number(s.amount), 0))
-        }
-
-        // Load recent donations with relative info
-        const { data: recent } = await supabase
-          .from('donations')
-          .select('*, relatives(*)')
-          .eq('deceased_id', pascalId)
-          .order('created_at', { ascending: false })
-          .limit(5)
-
-        if (recent) {
-          setRecentDonations(recent as DonationWithRelative[])
         }
       }
       setLoading(false)
@@ -81,11 +79,11 @@ export default function CardPage() {
     )
   }
 
-  if (!pascal) {
+  if (!family) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-bg-primary">
         <div className="card max-w-md text-center">
-          <p className="text-error mb-4">Pascal not found in the database.</p>
+          <p className="text-error mb-4">Family not found in the database.</p>
           <p className="text-text-muted text-sm">Please run the SQL migration to seed the data.</p>
         </div>
       </div>
@@ -104,7 +102,7 @@ export default function CardPage() {
           style={{
             background: 'linear-gradient(145deg, #1a1a1a 0%, #252525 50%, #1a1a1a 100%)',
             border: '1px solid rgba(212, 175, 55, 0.3)',
-            aspectRatio: '1.586 / 1', // Standard card ratio
+            aspectRatio: '1.586 / 1',
           }}
         >
           {/* Decorative elements */}
@@ -130,17 +128,20 @@ export default function CardPage() {
             </span>
           </div>
 
-          {/* Name */}
+          {/* Family Name */}
           <div className="mb-6 relative z-10">
-            <p className="text-text-muted text-xs mb-1">In Memory Of</p>
+            <p className="text-text-muted text-xs mb-1">Family Card</p>
             <h1 className="text-2xl font-semibold text-text-primary" style={{ fontFamily: 'var(--font-dm-serif)' }}>
-              {pascal.display_name || pascal.name}
+              {family.name}
             </h1>
+            <p className="text-text-muted text-xs mt-1">
+              {familyMembers.map(m => m.display_name || m.name).join(' • ')}
+            </p>
           </div>
 
           {/* Available Credits - Big Display */}
           <div className="relative z-10">
-            <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Available Credits</p>
+            <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Available Family Credits</p>
             <div className="flex items-baseline gap-1">
               <span className="text-4xl font-bold text-accent-gold" style={{
                 textShadow: '0 0 30px rgba(212, 175, 55, 0.3)',
@@ -156,7 +157,7 @@ export default function CardPage() {
               <p className="text-text-muted text-xs">{tier.displayRate} Cashback</p>
             </div>
             <div className="text-right">
-              <p className="text-text-muted text-xs">Total Donated</p>
+              <p className="text-text-muted text-xs">Family Total</p>
               <p className="text-text-primary text-sm font-medium">฿{totalDonations.toLocaleString()}</p>
             </div>
           </div>
@@ -165,35 +166,18 @@ export default function CardPage() {
         {/* Stats below card */}
         <div className="mt-6 grid grid-cols-3 gap-3">
           <div className="bg-bg-secondary rounded-xl p-3 text-center border border-border-subtle">
-            <p className="text-text-muted text-xs mb-1">Total Donated</p>
+            <p className="text-text-muted text-xs mb-1">Donated</p>
             <p className="text-accent-gold font-semibold">฿{totalDonations.toLocaleString()}</p>
           </div>
           <div className="bg-bg-secondary rounded-xl p-3 text-center border border-border-subtle">
-            <p className="text-text-muted text-xs mb-1">Total Credits</p>
+            <p className="text-text-muted text-xs mb-1">Earned</p>
             <p className="text-text-primary font-semibold">฿{totalCredits.toFixed(2)}</p>
           </div>
           <div className="bg-bg-secondary rounded-xl p-3 text-center border border-border-subtle">
-            <p className="text-text-muted text-xs mb-1">Used</p>
+            <p className="text-text-muted text-xs mb-1">Spent</p>
             <p className="text-text-primary font-semibold">฿{totalSpent.toFixed(2)}</p>
           </div>
         </div>
-
-        {/* Recent Activity */}
-        {recentDonations.length > 0 && (
-          <div className="mt-6 bg-bg-secondary rounded-xl p-4 border border-border-subtle">
-            <h3 className="text-sm font-medium mb-3 text-text-muted">Recent Donations</h3>
-            <div className="space-y-2">
-              {recentDonations.map((donation) => (
-                <div key={donation.id} className="flex justify-between items-center text-sm">
-                  <span className="text-text-secondary">
-                    {donation.relatives?.name || 'Anonymous'}
-                  </span>
-                  <span className="text-accent-gold">+฿{Number(donation.amount).toLocaleString()}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* NFC tap hint */}
         <div className="mt-6 text-center">
@@ -201,7 +185,7 @@ export default function CardPage() {
             <span className="w-6 h-6 rounded-full border border-border-subtle flex items-center justify-center">
               📱
             </span>
-            <span>NFC Card View</span>
+            <span>Family NFC Card</span>
           </div>
         </div>
       </div>

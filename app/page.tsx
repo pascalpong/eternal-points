@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getTier, calculateCredits, calculateAvailableCredits } from '@/lib/tiers'
-import type { Deceased, Donation, Relative } from '@/lib/database.types'
+import type { Deceased, Family, Donation, Relative } from '@/lib/database.types'
 import {
   BarChart,
   Bar,
@@ -15,8 +15,9 @@ import {
   Cell,
 } from 'recharts'
 
-interface DonationWithRelative extends Donation {
+interface DonationWithDetails extends Donation {
   relatives: Relative | null
+  deceased: Deceased | null
 }
 
 interface DeceasedStats {
@@ -29,14 +30,15 @@ const CHART_COLORS = ['#d4af37', '#f4d03f', '#b8860b', '#ffd700', '#daa520']
 
 export default function Dashboard() {
   const [allDeceased, setAllDeceased] = useState<DeceasedStats[]>([])
-  const [pascal, setPascal] = useState<Deceased | null>(null)
-  const [pascalDonations, setPascalDonations] = useState<DonationWithRelative[]>([])
-  const [pascalTotalDonations, setPascalTotalDonations] = useState(0)
-  const [pascalTotalSpent, setPascalTotalSpent] = useState(0)
+  const [family, setFamily] = useState<Family | null>(null)
+  const [familyMembers, setFamilyMembers] = useState<Deceased[]>([])
+  const [familyDonations, setFamilyDonations] = useState<DonationWithDetails[]>([])
+  const [familyTotalDonations, setFamilyTotalDonations] = useState(0)
+  const [familyTotalSpent, setFamilyTotalSpent] = useState(0)
   const [loading, setLoading] = useState(true)
 
   // Load all deceased people with their stats
-  const loadAllDeceased = async () => {
+  const loadAllDeceased = useCallback(async () => {
     const { data: deceased } = await supabase
       .from('deceased')
       .select('*')
@@ -67,99 +69,107 @@ export default function Dashboard() {
       const stats = await Promise.all(statsPromises)
       setAllDeceased(stats)
     }
-  }
+  }, [])
+
+  // Load family data
+  const loadFamilyData = useCallback(async () => {
+    // Find Pascal's Family
+    const { data: familyData } = await supabase
+      .from('families')
+      .select('*')
+      .eq('name', "Pascal's Family")
+      .single()
+
+    if (!familyData) {
+      setLoading(false)
+      return
+    }
+
+    const typedFamily = familyData as Family
+    setFamily(typedFamily)
+
+    // Get family members
+    const { data: membersData } = await supabase
+      .from('family_members')
+      .select('deceased_id, deceased(*)')
+      .eq('family_id', typedFamily.id)
+
+    if (membersData) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const members = membersData.map((m: any) => m.deceased as Deceased).filter(Boolean)
+      setFamilyMembers(members)
+    }
+
+    // Load family donations with details
+    const { data: donations } = await supabase
+      .from('donations')
+      .select('*, relatives(*), deceased(*)')
+      .eq('family_id', typedFamily.id)
+      .order('created_at', { ascending: false })
+      .limit(20)
+
+    if (donations) {
+      setFamilyDonations(donations as DonationWithDetails[])
+    }
+
+    // Load family total donations
+    const { data: allDonations } = await supabase
+      .from('donations')
+      .select('amount')
+      .eq('family_id', typedFamily.id)
+
+    if (allDonations) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const typedAllDonations = allDonations as any[]
+      setFamilyTotalDonations(typedAllDonations.reduce((sum, d) => sum + Number(d.amount), 0))
+    }
+
+    // Load family spends
+    const { data: spends } = await supabase
+      .from('spends')
+      .select('amount')
+      .eq('family_id', typedFamily.id)
+
+    if (spends) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const typedSpends = spends as any[]
+      setFamilyTotalSpent(typedSpends.reduce((sum, s) => sum + Number(s.amount), 0))
+    }
+
+    setLoading(false)
+  }, [])
 
   useEffect(() => {
     loadAllDeceased()
-  }, [])
+    loadFamilyData()
+  }, [loadAllDeceased, loadFamilyData])
 
-  // Load Pascal-specific data
+  // Set up realtime subscription for family donations
   useEffect(() => {
-    async function loadPascalData() {
-      // Find Pascal
-      const { data: pascalData } = await supabase
-        .from('deceased')
-        .select('*')
-        .eq('name', 'Pascal')
-        .single()
-
-      if (!pascalData) {
-        setLoading(false)
-        return
-      }
-
-      const typedPascal = pascalData as Deceased
-      setPascal(typedPascal)
-
-      // Load Pascal's donations with relative info
-      const { data: donations } = await supabase
-        .from('donations')
-        .select('*, relatives(*)')
-        .eq('deceased_id', typedPascal.id)
-        .order('created_at', { ascending: false })
-        .limit(20)
-
-      if (donations) {
-        setPascalDonations(donations as DonationWithRelative[])
-      }
-
-      // Load Pascal's total donations (all, not just last 20)
-      const { data: allDonations } = await supabase
-        .from('donations')
-        .select('amount')
-        .eq('deceased_id', typedPascal.id)
-
-      if (allDonations) {
-        const typedAllDonations = allDonations as { amount: number }[]
-        const total = typedAllDonations.reduce((sum, d) => sum + Number(d.amount), 0)
-        setPascalTotalDonations(total)
-      }
-
-      // Load Pascal's spends
-      const { data: spends } = await supabase
-        .from('spends')
-        .select('amount')
-        .eq('deceased_id', typedPascal.id)
-
-      if (spends) {
-        const typedSpends = spends as { amount: number }[]
-        const total = typedSpends.reduce((sum, s) => sum + Number(s.amount), 0)
-        setPascalTotalSpent(total)
-      }
-
-      setLoading(false)
-    }
-
-    loadPascalData()
-  }, [])
-
-  // Set up realtime subscription for Pascal's donations
-  useEffect(() => {
-    if (!pascal) return
+    if (!family) return
 
     const channel = supabase
-      .channel('pascal-donations')
+      .channel('dashboard-family-donations')
       .on(
         'postgres_changes',
         {
           event: 'INSERT',
           schema: 'public',
           table: 'donations',
-          filter: `deceased_id=eq.${pascal.id}`,
+          filter: `family_id=eq.${family.id}`,
         },
         async (payload) => {
-          // Fetch the new donation with relative info
+          // Fetch the new donation with details
           const { data: newDonation } = await supabase
             .from('donations')
-            .select('*, relatives(*)')
+            .select('*, relatives(*), deceased(*)')
             .eq('id', (payload.new as { id: string }).id)
             .single()
 
           if (newDonation) {
-            const typedDonation = newDonation as DonationWithRelative
-            setPascalDonations((prev) => [typedDonation, ...prev].slice(0, 20))
-            setPascalTotalDonations((prev) => prev + Number(typedDonation.amount))
-            // Reload all deceased stats for chart update
+            const typedDonation = newDonation as DonationWithDetails
+            setFamilyDonations((prev) => [typedDonation, ...prev].slice(0, 20))
+            setFamilyTotalDonations((prev) => prev + Number(typedDonation.amount))
             loadAllDeceased()
           }
         }
@@ -169,24 +179,24 @@ export default function Dashboard() {
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [pascal])
+  }, [family, loadAllDeceased])
 
-  // Set up realtime subscription for Pascal's spends
+  // Set up realtime subscription for family spends
   useEffect(() => {
-    if (!pascal) return
+    if (!family) return
 
     const channel = supabase
-      .channel('pascal-spends')
+      .channel('dashboard-family-spends')
       .on(
         'postgres_changes',
         {
           event: 'INSERT',
           schema: 'public',
           table: 'spends',
-          filter: `deceased_id=eq.${pascal.id}`,
+          filter: `family_id=eq.${family.id}`,
         },
         (payload) => {
-          setPascalTotalSpent((prev) => prev + Number((payload.new as { amount: number }).amount))
+          setFamilyTotalSpent((prev) => prev + Number((payload.new as { amount: number }).amount))
           loadAllDeceased()
         }
       )
@@ -195,11 +205,11 @@ export default function Dashboard() {
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [pascal])
+  }, [family, loadAllDeceased])
 
-  const tier = getTier(pascalTotalDonations)
-  const totalCredits = calculateCredits(pascalTotalDonations)
-  const availableCredits = calculateAvailableCredits(pascalTotalDonations, pascalTotalSpent)
+  const tier = getTier(familyTotalDonations)
+  const totalCredits = calculateCredits(familyTotalDonations)
+  const availableCredits = calculateAvailableCredits(familyTotalDonations, familyTotalSpent)
 
   // Prepare chart data
   const chartData = allDeceased.map((item) => ({
@@ -239,7 +249,7 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Donations Bar Chart */}
             <div>
-              <h3 className="text-sm text-text-muted mb-4 uppercase tracking-wide">Total Donations (THB)</h3>
+              <h3 className="text-sm text-text-muted mb-4 uppercase tracking-wide">Total Donations by Deceased (THB)</h3>
               <div className="h-[280px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
@@ -275,7 +285,7 @@ export default function Dashboard() {
 
             {/* Credits Bar Chart */}
             <div>
-              <h3 className="text-sm text-text-muted mb-4 uppercase tracking-wide">Available Credits (THB)</h3>
+              <h3 className="text-sm text-text-muted mb-4 uppercase tracking-wide">Available Credits by Deceased (THB)</h3>
               <div className="h-[280px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
@@ -354,21 +364,24 @@ export default function Dashboard() {
           </div>
         </section>
 
-        {/* Right Column - Pascal Live Panel */}
+        {/* Right Column - Family Live Panel */}
         <section>
           <h2 className="text-xl font-medium mb-4 flex items-center gap-2">
             <div className="live-dot"></div>
-            Pascal Live Panel
+            {family?.name || "Pascal's Family"} Live Panel
           </h2>
 
-          {/* Pascal Stats Card */}
+          {/* Family Stats Card */}
           <div className="card golden-glow mb-6">
             <div className="flex justify-between items-start mb-6">
               <div>
-                <p className="text-text-muted text-sm mb-1">Honoring</p>
+                <p className="text-text-muted text-sm mb-1">Family Pooled Credits</p>
                 <h3 className="text-2xl font-semibold" style={{ fontFamily: 'var(--font-dm-serif)' }}>
-                  {pascal?.display_name || 'Pascal'}
+                  {family?.name || "Pascal's Family"}
                 </h3>
+                <p className="text-text-muted text-xs mt-1">
+                  Members: {familyMembers.map(m => m.display_name || m.name).join(', ') || 'Loading...'}
+                </p>
               </div>
               <span className={`badge ${tier.name === 'Tier 1' ? 'tier-1' : tier.name === 'Tier 2' ? 'tier-2' : 'tier-3'}`}>
                 {tier.name} • {tier.displayRate}
@@ -377,8 +390,8 @@ export default function Dashboard() {
 
             <div className="grid grid-cols-3 gap-4">
               <div className="bg-bg-tertiary rounded-xl p-4">
-                <p className="text-text-muted text-xs uppercase tracking-wide mb-1">Total Donated</p>
-                <p className="text-xl font-semibold text-accent-gold">฿{pascalTotalDonations.toLocaleString()}</p>
+                <p className="text-text-muted text-xs uppercase tracking-wide mb-1">Family Donated</p>
+                <p className="text-xl font-semibold text-accent-gold">฿{familyTotalDonations.toLocaleString()}</p>
               </div>
               <div className="bg-bg-tertiary rounded-xl p-4">
                 <p className="text-text-muted text-xs uppercase tracking-wide mb-1">Total Credits</p>
@@ -390,9 +403,9 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {pascalTotalSpent > 0 && (
+            {familyTotalSpent > 0 && (
               <p className="text-text-muted text-sm mt-4">
-                Credits used: ฿{pascalTotalSpent.toFixed(2)}
+                Family credits used: ฿{familyTotalSpent.toFixed(2)}
               </p>
             )}
           </div>
@@ -401,38 +414,46 @@ export default function Dashboard() {
           <div className="card mb-6 bg-bg-tertiary border-dashed">
             <p className="text-text-muted text-sm mb-3">Demo Links</p>
             <div className="flex flex-wrap gap-3">
-              <a href="/pascal" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
-                /pascal → Donate
+              <a href="/donate" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
+                /donate → Donate
               </a>
-              <a href="/shop/pascal" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
-                /shop/pascal → Shop
+              <a href="/shop" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
+                /shop → Shop
               </a>
-              <a href="/card/pascal" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
-                /card/pascal → NFC Card
+              <a href="/card" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
+                /card → NFC Card
+              </a>
+              <a href="/family/pascal" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
+                /family/pascal → Family View
+              </a>
+              <a href="/tap" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
+                /tap → Role Select
               </a>
             </div>
           </div>
 
-          {/* Recent Donations Feed */}
+          {/* Recent Family Donations Feed */}
           <div className="card">
             <div className="flex items-center gap-2 mb-4">
               <div className="live-dot"></div>
-              <h4 className="font-medium">Recent Donations</h4>
+              <h4 className="font-medium">Recent Family Donations</h4>
               <span className="text-text-muted text-sm">(Live)</span>
             </div>
 
-            {pascalDonations.length === 0 ? (
-              <p className="text-text-muted text-sm">No donations yet. Use /pascal to make one!</p>
+            {familyDonations.length === 0 ? (
+              <p className="text-text-muted text-sm">No donations yet. Use /donate to make one!</p>
             ) : (
               <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2">
-                {pascalDonations.map((donation, index) => (
+                {familyDonations.map((donation, index) => (
                   <div
                     key={donation.id}
                     className={`flex justify-between items-center py-3 border-b border-border-subtle last:border-0 ${index === 0 ? 'fade-in' : ''}`}
                   >
                     <div>
-                      <p className="font-medium">
-                        {donation.relatives?.name || 'Anonymous'}
+                      <p className="font-medium text-sm">
+                        {donation.relatives?.name || 'Anonymous'}{' '}
+                        <span className="text-text-muted">→</span>{' '}
+                        {donation.deceased?.display_name || donation.deceased?.name || 'Unknown'}
                       </p>
                       <p className="text-text-muted text-xs">
                         {new Date(donation.created_at).toLocaleString('en-US', {

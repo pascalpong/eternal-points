@@ -1,62 +1,74 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getTier, calculateCredits, calculateAvailableCredits } from '@/lib/tiers'
-import type { Deceased } from '@/lib/database.types'
+import type { Family } from '@/lib/database.types'
 import Link from 'next/link'
 
+const OFFERINGS = [
+  { id: 'incense', name: 'Incense Bundle', emoji: '🪔' },
+  { id: 'candles', name: 'Candles', emoji: '🕯️' },
+  { id: 'flowers', name: 'Lotus Flowers', emoji: '🪷' },
+  { id: 'fruit', name: 'Fruit Offering', emoji: '🍊' },
+  { id: 'other', name: 'Other Items', emoji: '🙏' },
+]
+
 export default function ShopPage() {
-  const [pascal, setPascal] = useState<Deceased | null>(null)
+  const [family, setFamily] = useState<Family | null>(null)
   const [totalDonations, setTotalDonations] = useState(0)
   const [totalSpent, setTotalSpent] = useState(0)
   const [amount, setAmount] = useState('')
+  const [selectedItem, setSelectedItem] = useState('incense')
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
-  const loadStats = async (pascalId: string) => {
-    // Load donations
+  const loadStats = useCallback(async (familyId: string) => {
+    // Load family donations
     const { data: donations } = await supabase
       .from('donations')
       .select('amount')
-      .eq('deceased_id', pascalId)
+      .eq('family_id', familyId)
 
     if (donations) {
-      const typedDonations = donations as { amount: number }[]
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const typedDonations = donations as any[]
       setTotalDonations(typedDonations.reduce((sum, d) => sum + Number(d.amount), 0))
     }
 
-    // Load spends
+    // Load family spends
     const { data: spends } = await supabase
       .from('spends')
       .select('amount')
-      .eq('deceased_id', pascalId)
+      .eq('family_id', familyId)
 
     if (spends) {
-      const typedSpends = spends as { amount: number }[]
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const typedSpends = spends as any[]
       setTotalSpent(typedSpends.reduce((sum, s) => sum + Number(s.amount), 0))
     }
-  }
+  }, [])
 
   useEffect(() => {
     async function loadData() {
-      const { data } = await supabase
-        .from('deceased')
+      // Find Pascal's Family
+      const { data: familyData } = await supabase
+        .from('families')
         .select('*')
-        .eq('name', 'Pascal')
+        .eq('name', "Pascal's Family")
         .single()
 
-      if (data) {
-        const typedData = data as Deceased
-        setPascal(typedData)
-        await loadStats(typedData.id)
+      if (familyData) {
+        const typedFamily = familyData as Family
+        setFamily(typedFamily)
+        await loadStats(typedFamily.id)
       }
       setLoading(false)
     }
 
     loadData()
-  }, [])
+  }, [loadStats])
 
   const tier = getTier(totalDonations)
   const totalCredits = calculateCredits(totalDonations)
@@ -64,7 +76,7 @@ export default function ShopPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!pascal || !amount) return
+    if (!family || !amount) return
 
     setSubmitting(true)
     setMessage(null)
@@ -79,16 +91,33 @@ export default function ShopPage() {
       }
 
       if (spendAmount > availableCredits) {
-        setMessage({ type: 'error', text: `Insufficient credits. You have ฿${availableCredits.toFixed(2)} available.` })
+        setMessage({ type: 'error', text: `Insufficient family credits. Available: ฿${availableCredits.toFixed(2)}` })
         setSubmitting(false)
         return
       }
 
-      // Create spend record
+      // Get relative_id from localStorage if available
+      const storedName = localStorage.getItem('ep_relative_name')
+      let relativeId: string | null = null
+      
+      if (storedName) {
+        const { data: relative } = await supabase
+          .from('relatives')
+          .select('id')
+          .eq('name', storedName)
+          .single()
+        if (relative) {
+          relativeId = (relative as { id: string }).id
+        }
+      }
+
+      // Create family spend record
       const { error } = await supabase
         .from('spends')
         .insert({
-          deceased_id: pascal.id,
+          family_id: family.id,
+          relative_id: relativeId,
+          deceased_id: null, // Family-level spend
           amount: spendAmount,
         })
 
@@ -97,11 +126,12 @@ export default function ShopPage() {
       }
 
       // Refresh stats
-      await loadStats(pascal.id)
+      await loadStats(family.id)
 
+      const item = OFFERINGS.find(o => o.id === selectedItem)
       setMessage({
         type: 'success',
-        text: `Spend recorded! ฿${spendAmount.toFixed(2)} credits applied to your purchase.`,
+        text: `฿${spendAmount.toFixed(2)} credits applied for ${item?.name}. Thank you!`,
       })
       setAmount('')
     } catch (error) {
@@ -120,11 +150,11 @@ export default function ShopPage() {
     )
   }
 
-  if (!pascal) {
+  if (!family) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="card max-w-md text-center">
-          <p className="text-error mb-4">Pascal not found in the database.</p>
+          <p className="text-error mb-4">Family not found in the database.</p>
           <p className="text-text-muted text-sm">Please run the SQL migration to seed the data.</p>
         </div>
       </div>
@@ -141,19 +171,19 @@ export default function ShopPage() {
           </div>
           <div>
             <h1 className="text-2xl font-semibold">Temple Shop</h1>
-            <p className="text-text-secondary text-sm">Use credits for offerings</p>
+            <p className="text-text-secondary text-sm">{family.name} — Use family credits</p>
           </div>
         </div>
       </header>
 
       <div className="max-w-2xl mx-auto">
-        {/* Pascal Credit Summary */}
+        {/* Family Credit Summary */}
         <div className="card golden-glow mb-8">
           <div className="flex justify-between items-start mb-6">
             <div>
-              <p className="text-text-muted text-sm mb-1">Credits for</p>
+              <p className="text-text-muted text-sm mb-1">Family pooled credits</p>
               <h2 className="text-xl font-semibold" style={{ fontFamily: 'var(--font-dm-serif)' }}>
-                {pascal.display_name || pascal.name}
+                {family.name}
               </h2>
             </div>
             <span className={`badge ${tier.name === 'Tier 1' ? 'tier-1' : tier.name === 'Tier 2' ? 'tier-2' : 'tier-3'}`}>
@@ -163,7 +193,7 @@ export default function ShopPage() {
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
             <div className="bg-bg-tertiary rounded-xl p-4">
-              <p className="text-text-muted text-xs uppercase tracking-wide mb-1">Total Donated</p>
+              <p className="text-text-muted text-xs uppercase tracking-wide mb-1">Family Donated</p>
               <p className="text-lg font-semibold text-accent-gold">฿{totalDonations.toLocaleString()}</p>
             </div>
             <div className="bg-bg-tertiary rounded-xl p-4">
@@ -176,22 +206,43 @@ export default function ShopPage() {
             </div>
             <div className="bg-bg-tertiary rounded-xl p-4">
               <p className="text-text-muted text-xs uppercase tracking-wide mb-1">Available</p>
-              <p className="text-lg font-semibold text-success">฿{availableCredits.toFixed(2)}</p>
+              <p className="text-xl font-bold text-success">฿{availableCredits.toFixed(2)}</p>
             </div>
           </div>
 
           {totalSpent > 0 && (
             <p className="text-text-muted text-sm">
-              Credits used so far: ฿{totalSpent.toFixed(2)}
+              Family credits used so far: ฿{totalSpent.toFixed(2)}
             </p>
           )}
         </div>
 
         {/* Spend Form */}
         <div className="card">
-          <h3 className="font-medium mb-4">Apply Credits to Purchase</h3>
+          <h3 className="font-medium mb-4">Apply Family Credits to Purchase</h3>
           
           <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label className="block text-sm text-text-muted mb-2">Offering Type</label>
+              <div className="grid grid-cols-5 gap-2">
+                {OFFERINGS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedItem(item.id)}
+                    className={`py-3 px-2 rounded-lg border text-center transition-all ${
+                      selectedItem === item.id
+                        ? 'border-accent-gold bg-accent-gold/10'
+                        : 'border-border-subtle bg-bg-tertiary hover:border-accent-gold/50'
+                    }`}
+                  >
+                    <div className="text-2xl mb-1">{item.emoji}</div>
+                    <div className="text-xs text-text-muted">{item.name.split(' ')[0]}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div>
               <label className="block text-sm text-text-muted mb-2">Credits to Use (THB)</label>
               <div className="relative">
@@ -209,27 +260,33 @@ export default function ShopPage() {
                 />
               </div>
               <p className="text-text-muted text-xs mt-2">
-                Maximum: ฿{availableCredits.toFixed(2)}
+                Maximum family credits available: ฿{availableCredits.toFixed(2)}
               </p>
             </div>
 
             {/* Quick amount buttons */}
             {availableCredits > 0 && (
               <div className="flex gap-2 flex-wrap">
-                {[10, 25, 50, availableCredits].map((val, idx) => {
-                  if (val > availableCredits && idx < 3) return null
-                  const displayVal = idx === 3 ? availableCredits : val
+                {[10, 25, 50].map((val) => {
+                  if (val > availableCredits) return null
                   return (
                     <button
-                      key={idx}
+                      key={val}
                       type="button"
-                      onClick={() => setAmount(displayVal.toFixed(2))}
+                      onClick={() => setAmount(val.toFixed(2))}
                       className="py-2 px-4 rounded-lg bg-bg-tertiary border border-border-subtle text-sm hover:border-accent-gold transition-colors"
                     >
-                      {idx === 3 ? 'Use All' : `฿${displayVal}`}
+                      ฿{val}
                     </button>
                   )
                 })}
+                <button
+                  type="button"
+                  onClick={() => setAmount(availableCredits.toFixed(2))}
+                  className="py-2 px-4 rounded-lg bg-bg-tertiary border border-border-subtle text-sm hover:border-accent-gold transition-colors"
+                >
+                  Use All
+                </button>
               </div>
             )}
 
@@ -238,7 +295,7 @@ export default function ShopPage() {
               disabled={submitting || !amount || availableCredits <= 0}
               className="btn-primary w-full"
             >
-              {submitting ? 'Processing...' : 'Apply Credit for Purchase'}
+              {submitting ? 'Processing...' : 'Apply Family Credit'}
             </button>
           </form>
 
@@ -257,15 +314,18 @@ export default function ShopPage() {
 
           {availableCredits <= 0 && (
             <div className="mt-5 p-4 rounded-lg bg-bg-tertiary border border-border-subtle text-text-muted text-sm">
-              No credits available. <Link href="/pascal" className="text-accent-gold underline">Make a donation</Link> to earn credits.
+              No family credits available. <Link href="/donate" className="text-accent-gold underline">Make a donation</Link> to earn credits.
             </div>
           )}
         </div>
 
-        {/* Back link */}
-        <div className="mt-6 text-center">
-          <Link href="/" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
-            ← Back to Dashboard
+        {/* Navigation */}
+        <div className="mt-6 flex justify-center gap-4">
+          <Link href="/family/pascal" className="text-accent-gold hover:text-accent-gold-light text-sm underline underline-offset-2">
+            Family Dashboard
+          </Link>
+          <Link href="/tap" className="text-text-muted hover:text-text-primary text-sm">
+            Role Select
           </Link>
         </div>
       </div>

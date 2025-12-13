@@ -49,3 +49,5 @@ export function calculateAvailableCredits(totalDonations: number, totalSpent: nu
   return Math.max(0, totalCredits - totalSpent)
 }
 
+
+
