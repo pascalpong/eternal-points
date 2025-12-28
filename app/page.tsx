@@ -271,6 +271,8 @@ export default function Dashboard() {
                         borderRadius: '8px',
                         color: '#f5f5f5',
                       }}
+                      itemStyle={{ color: '#f5f5f5' }}
+                      labelStyle={{ color: '#f5f5f5' }}
                       formatter={(value: number) => [`฿${value.toLocaleString()}`, 'Donations']}
                     />
                     <Bar dataKey="donations" radius={[6, 6, 0, 0]}>
@@ -307,6 +309,8 @@ export default function Dashboard() {
                         borderRadius: '8px',
                         color: '#f5f5f5',
                       }}
+                      itemStyle={{ color: '#f5f5f5' }}
+                      labelStyle={{ color: '#f5f5f5' }}
                       formatter={(value: number) => [`฿${value.toFixed(2)}`, 'Credits']}
                     />
                     <Bar dataKey="credits" radius={[6, 6, 0, 0]}>
